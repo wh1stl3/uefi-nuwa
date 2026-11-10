@@ -86,7 +86,13 @@
   #
   # UniXNU firmware integration (required: porting/uefi-firmware#required-integration)
   #
-  UniXNUPkg/Application/UniXNU/UniXNU.inf
+  UniXNUPkg/Application/UniXNU/UniXNU.inf {
+!if $(TARGET) == DEBUG
+    <PcdsFixedAtBuild>
+      # Preserve the platform mask and enable INFO for the UniXNU application and its linked libraries.
+      gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x8007EE4F
+!endif
+  }
   UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
   UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
   DarwinBootPkg/Driver/DarwinBoot.inf
