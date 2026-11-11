@@ -29,4 +29,4 @@
 `Binaries`（Device-Binaries，OEM）不提交，vendor 输入放 `.cache/firmware/`。
 
 ## 约定
-规则见 `../../docs/governance-2026-11-06.md`（本机共享）。OEM 二进制与 vendor 输入放 `.cache/firmware/` 不入库；含 Apple 组件产物不上传（治理 §7）。
+规则见 `../../docs/context-brief.md`（本机共享）。OEM 二进制与 vendor 输入放 `.cache/firmware/` 不入库；含 Apple 组件产物不上传（见 context-brief 硬约束）。

@@ -1,9 +1,9 @@
 # Agent instructions — uefi-nuwa
 
 ## 治理规则（必读）
-1. 长期规则：`../../docs/governance-2026-11-06.md`（12 条，v2 对齐官方 format 2：官方优先/三仓+组件仓/结构/流程/上游同步/脱敏/Apple 合规/验证精简/Linux 优先/磁盘治理/交接/违例判定）。
-2. AI 分工：`../../docs/ai-orchestration-2026-11-06.md`。
-3. nuwa 路线背景：`../../docs/nuwa-ios17-sheng-migration-2026-11-06.md`。
+1. 长期规则：`../../docs/context-brief.md`（目标/卡点策略/硬边界/验证标签）；决策 `../../docs/decisions.md`；环境 `../../docs/env.md`。
+2. AI 分工：`../../docs/routing.md`。
+3. nuwa 路线背景：`../../docs/decisions.md`。
 
 ## 职责
 维护 nuwa（SM8550）的 Mu-Silicium UEFI 集成：内存保留、平台初始化、固件打包、硬件交接。
@@ -15,7 +15,7 @@
 3. 所选组件的 README、构建接口与实现；[payload](https://unixnu.com/zh/concepts/payload)、[building](https://unixnu.com/zh/building)。
 
 ## 硬边界
-- 禁止提交 OEM 二进制、设备标识符、生成镜像；vendor 输入放 `.cache/firmware/` 不入库（治理 §6/§7）。
+- 禁止提交 OEM 二进制、设备标识符、生成镜像；vendor 输入放 `.cache/firmware/` 不入库（见 context-brief 硬约束）。
 - 内存大小/基址修改与 `*_verified=true` 须用户当轮确认。
 - DSC/FDF 必须含 `UniXNUPkg/Application/UniXNU`、`UniXNUPkg/Driver/UniXNUDxe`、`DarwinBootPkg/Driver/DarwinBoot`；用 FDT initrd 负载时再加 `UniXNURamDiskDxe` + `DiskIoDxe` + FAT。
 - 提交格式 `[uefi-nuwa][<area>]` + Change/Evidence/Risk；不 force push（main 已设保护）。
