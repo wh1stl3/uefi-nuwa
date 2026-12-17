@@ -242,6 +242,10 @@ NuwaIsBootloaderReason (
     }
   }
 
+  if ((DataSize >= (TargetChars + 1U) * sizeof (CHAR16)) && (Str[TargetChars] != L'\0')) {
+    return FALSE;
+  }
+
   return TRUE;
 }
 

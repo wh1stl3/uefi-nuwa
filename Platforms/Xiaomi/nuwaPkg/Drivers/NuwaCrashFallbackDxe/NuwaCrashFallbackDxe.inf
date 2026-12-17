@@ -37,6 +37,7 @@
 
 [Protocols]
   gEfiCpuArchProtocolGuid
+  gEfiResetNotificationProtocolGuid
   gUniXNULoaderProtocolGuid
 
 [Depex]

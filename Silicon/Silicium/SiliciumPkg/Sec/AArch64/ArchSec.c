@@ -17,6 +17,11 @@ SecCommonExceptionEntry (
   CHAR8 Buffer[100];
   UINTN CharCount;
   STATIC CONST CHAR16 BootloaderReason[] = L"bootloader";
+  STATIC volatile UINT32 mSecExceptionDepth = 0;
+
+  if (++mSecExceptionDepth >= 2U) {
+    CpuDeadLoop ();
+  }
 
   // Set Exception Message
   switch (Type) {

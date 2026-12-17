@@ -1,10 +1,13 @@
 /** @file
   Unattended safety fallback for nuwa UEFI:
     1. Installs AArch64 unhandled synchronous & SError exception handlers via
-       EFI_CPU_ARCH_PROTOCOL that dump ELR/ESR/FAR/SP/LR to serial +
-       AdvancedLogger, flush D-cache, and reboot to fastboot via
-       ResetSystem(EfiResetPlatformSpecific, ..., L"bootloader").
-    2. Wraps gUniXNULoaderProtocolGuid->Boot (DarwinBoot) to arm a 90s UEFI
+       EFI_CPU_ARCH_PROTOCOL with graded recursion protection that dump
+       ELR/ESR/FAR/SP/LR to serial + AdvancedLogger, flush D-cache, and reboot
+       to fastboot via ResetPlatformSpecific(L"bootloader").
+    2. Registers an EFI_RESET_NOTIFICATION_PROTOCOL handler to intercept
+       UEFI Watchdog expiration (ResetStatus == EFI_TIMEOUT) and route it to
+       ResetPlatformSpecific(L"bootloader") instead of ResetCold().
+    3. Wraps gUniXNULoaderProtocolGuid->Boot (DarwinBoot) to arm a 90s UEFI
        watchdog (preventing silent black-screen hangs before ExitBootServices)
        and catch any failed Boot() return by flushing logs and rebooting to
        fastboot.
@@ -24,12 +27,15 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/Cpu.h>
 #include <Protocol/DebugSupport.h>
+#include <Protocol/ResetNotification.h>
 #include <Protocol/UniXNULoader.h>
 
-STATIC CONST CHAR16       mBootloaderReason[] = L"bootloader";
-STATIC volatile BOOLEAN   mInException        = FALSE;
-STATIC UNIXNU_LOADER_BOOT mOrigLoaderBoot     = NULL;
-STATIC VOID               *mLoaderNotifyReg   = NULL;
+STATIC CONST CHAR16       mBootloaderReason[]   = L"bootloader";
+STATIC volatile UINT32    mExceptionDepth       = 0;
+STATIC volatile BOOLEAN   mInWatchdogRedirect   = FALSE;
+STATIC UNIXNU_LOADER_BOOT mOrigLoaderBoot       = NULL;
+STATIC VOID               *mLoaderNotifyReg     = NULL;
+STATIC VOID               *mResetNotifyReg      = NULL;
 
 // 90 seconds covers slow initrd/kernel loading while catching silent hangs.
 // Successful DarwinBoot calls ExitBootServices(), which disarms UEFI timers.
@@ -37,7 +43,20 @@ STATIC VOID               *mLoaderNotifyReg   = NULL;
 
 STATIC
 VOID
-NuwaRebootBootloaderNow (
+NuwaRebootBootloaderDirect (
+  VOID
+  )
+{
+  WriteBackDataCache ();
+  MemoryFence ();
+  ResetPlatformSpecific (sizeof (mBootloaderReason), (VOID *)mBootloaderReason);
+  ResetCold ();
+  CpuDeadLoop ();
+}
+
+STATIC
+VOID
+NuwaRebootBootloaderViaRt (
   IN EFI_STATUS  ReasonStatus
   )
 {
@@ -53,8 +72,7 @@ NuwaRebootBootloaderNow (
            );
   }
 
-  ResetPlatformSpecific (sizeof (mBootloaderReason), (VOID *)mBootloaderReason);
-  CpuDeadLoop ();
+  NuwaRebootBootloaderDirect ();
 }
 
 STATIC
@@ -68,15 +86,22 @@ NuwaUnhandledExceptionHandler (
   CHAR8                          Buf[256];
   UINTN                          Len;
   EFI_SYSTEM_CONTEXT_AARCH64     *Ctx;
+  UINT32                         Depth;
 
-  if (mInException) {
-    STATIC CONST CHAR8  RecMsg[] = "\r\n[nuwa-fallback] recursive exception -> fastboot\r\n";
-    SerialPortWrite ((UINT8 *)RecMsg, sizeof (RecMsg) - 1U);
-    NuwaRebootBootloaderNow (EFI_ABORTED);
+  Depth = ++mExceptionDepth;
+  if (Depth >= 3U) {
+    CpuDeadLoop ();
     return;
   }
 
-  mInException = TRUE;
+  if (Depth == 2U) {
+    STATIC CONST CHAR8  RecMsg[] = "\r\n[nuwa-fallback] recursive exception -> direct cold reset\r\n";
+    SerialPortWrite ((UINT8 *)RecMsg, sizeof (RecMsg) - 1U);
+    ResetCold ();
+    CpuDeadLoop ();
+    return;
+  }
+
   Ctx = SystemContext.SystemContextAArch64;
 
   if (Ctx != NULL) {
@@ -103,7 +128,63 @@ NuwaUnhandledExceptionHandler (
   SerialPortWrite ((UINT8 *)Buf, Len);
   DEBUG ((DEBUG_ERROR, "%a", Buf));
 
-  NuwaRebootBootloaderNow (EFI_ABORTED);
+  // In exception context, bypass gRT->ResetSystem() notifications and go
+  // directly to ResetPlatformSpecific(L"bootloader") to avoid re-entrant faults.
+  NuwaRebootBootloaderDirect ();
+}
+
+STATIC
+VOID
+EFIAPI
+NuwaResetNotification (
+  IN EFI_RESET_TYPE  ResetType,
+  IN EFI_STATUS      ResetStatus,
+  IN UINTN           DataSize,
+  IN VOID            *ResetData OPTIONAL
+  )
+{
+  // WatchdogTimerDxe invokes gRT->ResetSystem(EfiResetCold, EFI_TIMEOUT, ...).
+  // Intercept before ResetSystemRuntimeDxe dispatches ResetCold() and redirect
+  // to fastboot so unattended hangs recover cleanly.
+  if ((ResetStatus == EFI_TIMEOUT) && !mInWatchdogRedirect) {
+    STATIC CONST CHAR8  WdgMsg[] = "\r\n[nuwa-fallback] UEFI watchdog timeout -> fastboot\r\n";
+    mInWatchdogRedirect = TRUE;
+    SerialPortWrite ((UINT8 *)WdgMsg, sizeof (WdgMsg) - 1U);
+    DEBUG ((DEBUG_ERROR, "%a", WdgMsg));
+    NuwaRebootBootloaderDirect ();
+  }
+}
+
+STATIC
+VOID
+NuwaTryRegisterResetNotify (
+  VOID
+  )
+{
+  EFI_STATUS                       Status;
+  EFI_RESET_NOTIFICATION_PROTOCOL  *ResetNotify;
+
+  ResetNotify = NULL;
+  Status = gBS->LocateProtocol (&gEfiResetNotificationProtocolGuid, NULL, (VOID **)&ResetNotify);
+  if (EFI_ERROR (Status) || (ResetNotify == NULL) || (ResetNotify->RegisterResetNotify == NULL)) {
+    return;
+  }
+
+  Status = ResetNotify->RegisterResetNotify (ResetNotify, NuwaResetNotification);
+  if (!EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_INFO, "[nuwa-fallback] Registered ResetNotification watchdog->fastboot filter\n"));
+  }
+}
+
+STATIC
+VOID
+EFIAPI
+NuwaResetProtocolNotify (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  NuwaTryRegisterResetNotify ();
 }
 
 STATIC
@@ -119,7 +200,7 @@ NuwaLoaderBootWrapper (
   UINTN       Len;
 
   if (mOrigLoaderBoot == NULL) {
-    NuwaRebootBootloaderNow (EFI_UNSUPPORTED);
+    NuwaRebootBootloaderViaRt (EFI_UNSUPPORTED);
     return EFI_UNSUPPORTED;
   }
 
@@ -150,7 +231,7 @@ NuwaLoaderBootWrapper (
     gBS->Stall (1500000U);
   }
 
-  NuwaRebootBootloaderNow (Status);
+  NuwaRebootBootloaderViaRt (Status);
   return Status;
 }
 
@@ -203,6 +284,7 @@ NuwaCrashFallbackDxeEntry (
   EFI_STATUS             Status;
   EFI_CPU_ARCH_PROTOCOL  *CpuArch;
   EFI_EVENT              Event;
+  EFI_EVENT              ResetEvent;
 
   CpuArch = NULL;
   Status  = gBS->LocateProtocol (&gEfiCpuArchProtocolGuid, NULL, (VOID **)&CpuArch);
@@ -226,6 +308,26 @@ NuwaCrashFallbackDxeEntry (
                         );
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_WARN, "[nuwa-fallback] Register SERROR handler failed: %r\n", Status));
+    }
+  }
+
+  // Register watchdog->fastboot redirect via ResetNotificationProtocol.
+  NuwaTryRegisterResetNotify ();
+  Status = gBS->CreateEvent (
+                  EVT_NOTIFY_SIGNAL,
+                  TPL_CALLBACK,
+                  NuwaResetProtocolNotify,
+                  NULL,
+                  &ResetEvent
+                  );
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->RegisterProtocolNotify (
+                    &gEfiResetNotificationProtocolGuid,
+                    ResetEvent,
+                    &mResetNotifyReg
+                    );
+    if (EFI_ERROR (Status)) {
+      gBS->CloseEvent (ResetEvent);
     }
   }
 
