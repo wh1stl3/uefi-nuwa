@@ -4,6 +4,7 @@
 **/
 
 #include <Library/PrintLib.h>
+#include <Library/ResetSystemLib.h>
 #include <Library/SerialPortLib.h>
 
 #include "Sec.h"
@@ -15,6 +16,7 @@ SecCommonExceptionEntry (
 {
   CHAR8 Buffer[100];
   UINTN CharCount;
+  STATIC CONST CHAR16 BootloaderReason[] = L"bootloader";
 
   // Set Exception Message
   switch (Type) {
@@ -42,6 +44,9 @@ SecCommonExceptionEntry (
   // Show Exception Message
   SerialPortWrite ((UINT8 *)Buffer, CharCount);
 
-  // CPU Dead Loop
+  // Attempt automatic recovery to fastboot instead of hanging forever
+  ResetPlatformSpecific (sizeof (BootloaderReason), (VOID *)BootloaderReason);
+
+  // CPU Dead Loop (unreachable if PSCI reset succeeds)
   CpuDeadLoop ();
 }

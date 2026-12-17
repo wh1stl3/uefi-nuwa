@@ -1,0 +1,43 @@
+## @file
+#  DXE driver installing AArch64 unhandled exception fallback and DarwinBoot
+#  failure / watchdog fallback to fastboot (ResetSystem EfiResetPlatformSpecific
+#  L"bootloader").
+#
+#  Copyright (c) 2026, UniXNU-nuwa contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010019
+  BASE_NAME                      = NuwaCrashFallbackDxe
+  FILE_GUID                      = 8B2E91C4-54A1-4D0E-B312-9F0A7C1D4201
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NuwaCrashFallbackDxeEntry
+
+[Sources]
+  NuwaCrashFallbackDxe.c
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  UniXNUPkg/UniXNUPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  CacheMaintenanceLib
+  DebugLib
+  PrintLib
+  ResetSystemLib
+  SerialPortLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiCpuArchProtocolGuid
+  gUniXNULoaderProtocolGuid
+
+[Depex]
+  gEfiCpuArchProtocolGuid

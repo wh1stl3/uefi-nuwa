@@ -1,0 +1,32 @@
+## @file
+#  SM8550 (nuwa) ResetSystemLib supporting EfiResetPlatformSpecific L"bootloader"
+#  via PMIC SDAM 0x7148 (SPMI v7) + PSCI SYSTEM_RESET2 warm reset.
+#
+#  Copyright (c) 2026, UniXNU-nuwa contributors. All rights reserved.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010019
+  BASE_NAME                      = NuwaResetSystemLib
+  FILE_GUID                      = 6C3A4F10-8E22-4B7A-9F11-2D6E8A4C9011
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = ResetSystemLib
+  CONSTRUCTOR                    = NuwaResetSystemLibConstructor
+
+[Sources]
+  NuwaResetSystemLib.c
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  ArmMonitorLib
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  IoLib

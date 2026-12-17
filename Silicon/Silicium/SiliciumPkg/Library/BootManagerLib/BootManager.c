@@ -213,13 +213,14 @@ PlatformBootManagerUnableToBoot ()
     Print (L"No Operating System Found! Please make sure that an OS is Installed.\n");
   }
 
-  // Wait 10s
-  gBS->Stall (10000000);
+  // Wait 2s then reboot to fastboot so unattended runs recover instead of powering off
+  gBS->Stall (2000000);
 
-  // Shutdown
+  // Reboot to bootloader (fastboot)
+  gRT->ResetSystem (EfiResetPlatformSpecific, EFI_NOT_FOUND, sizeof (L"bootloader"), L"bootloader");
+
+  // Fallback shutdown & dead loop if ResetSystem returns
   gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
-
-  // Do Cpu Dead Loop
   CpuDeadLoop ();
 }
 

@@ -82,6 +82,12 @@
   #
   ConfigurationMapLib|nuwaPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
 
+  #
+  # Reset System (EfiResetPlatformSpecific bootloader -> fastboot)
+  #
+  HwResetSystemLib|nuwaPkg/Library/NuwaResetSystemLib/NuwaResetSystemLib.inf
+  ResetSystemLib|nuwaPkg/Library/NuwaResetSystemLib/NuwaResetSystemLib.inf
+
 [Components]
   #
   # UniXNU firmware integration (required: porting/uefi-firmware#required-integration)
@@ -96,6 +102,7 @@
   UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
   UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
   DarwinBootPkg/Driver/DarwinBoot.inf
+  nuwaPkg/Drivers/NuwaCrashFallbackDxe/NuwaCrashFallbackDxe.inf
   UniXNUPkg/Driver/AdvancedLogDxe/AdvancedLogDxe.inf
 
 [LibraryClasses]
