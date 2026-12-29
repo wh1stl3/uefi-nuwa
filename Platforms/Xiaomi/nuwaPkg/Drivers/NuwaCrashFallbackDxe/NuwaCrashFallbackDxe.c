@@ -88,17 +88,17 @@ NuwaUnhandledExceptionHandler (
   EFI_SYSTEM_CONTEXT_AARCH64     *Ctx;
   UINT32                         Depth;
 
-  Depth = ++mExceptionDepth;
-  if (Depth >= 3U) {
-    CpuDeadLoop ();
-    return;
-  }
-
-  if (Depth == 2U) {
-    STATIC CONST CHAR8  RecMsg[] = "\r\n[nuwa-fallback] recursive exception -> direct cold reset\r\n";
-    SerialPortWrite ((UINT8 *)RecMsg, sizeof (RecMsg) - 1U);
+  Depth = __atomic_add_fetch (&mExceptionDepth, 1U, __ATOMIC_ACQ_REL);
+  if (Depth >= 2U) {
+    // Skip all SerialPortWrite()/DEBUG() calls in recursive exceptions so a
+    // faulted UART/clock cannot re-enter, and never hang in CpuDeadLoop().
+    WriteBackDataCache ();
+    MemoryFence ();
     ResetCold ();
-    CpuDeadLoop ();
+    {
+      register UINT64 X0 __asm__ ("x0") = 0x84000009ULL; /* PSCI SYSTEM_RESET */
+      __asm__ volatile ("smc #0" : "+r"(X0) : : "memory");
+    }
     return;
   }
 
@@ -207,12 +207,15 @@ NuwaLoaderBootWrapper (
   // Arm UEFI watchdog before DarwinBoot executes. If Boot() succeeds,
   // ExitBootServices() stops UEFI timer events cleanly.
   if (gBS != NULL) {
-    (VOID)gBS->SetWatchdogTimer (
-                 NUWA_LOADER_WATCHDOG_SECS,
-                 0x10000ULL,
-                 sizeof (mBootloaderReason),
-                 (CHAR16 *)mBootloaderReason
-                 );
+    Status = gBS->SetWatchdogTimer (
+                    NUWA_LOADER_WATCHDOG_SECS,
+                    0x10000ULL,
+                    sizeof (mBootloaderReason),
+                    (CHAR16 *)mBootloaderReason
+                    );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "[nuwa-fallback] SetWatchdogTimer failed: %r\n", Status));
+    }
   }
 
   Status = mOrigLoaderBoot (This, Request);
